@@ -5,6 +5,11 @@ import requests
 from datetime import datetime
 import pytz
 
+from database import get_db, init_db
+import refund_repository as refund_repo
+import refund_service
+from refund_service import RefundError, ValidationError
+
 app = Flask(__name__)
 app.secret_key = 'your-secret-key-change-this-in-production'  # Change this in production
 UPLOAD_FOLDER = 'static/uploads'
@@ -14,6 +19,9 @@ app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 # Ensure upload folder exists
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+# Initialize schema / run migrations at startup
+init_db()
+
 # Check if user is admin
 def is_admin():
     return 'email' in session and session['email'] == 'admin@nielit.gov.in'
@@ -22,7 +30,7 @@ def is_admin():
 @app.route("/")
 def root():
     loggedIn, firstName, noOfItems = getLoginDetails()
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute('SELECT productId, name, price, description, image, stock FROM products')
         itemData = cur.fetchall()
@@ -33,7 +41,7 @@ def root():
 
 # Fetch user details if logged in
 def getLoginDetails():
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         if 'email' not in session:
             loggedIn = False
@@ -57,7 +65,7 @@ def getLoginDetails():
 def admin_dashboard():
     if not is_admin():
         return redirect(url_for('root'))
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute('SELECT * FROM products')
         products = cur.fetchall()
@@ -85,7 +93,7 @@ def add_product():
         else:
             imagename = "product-default.png"  # Fallback image
 
-        with sqlite3.connect('database.db') as conn:
+        with get_db() as conn:
             try:
                 cur = conn.cursor()
                 cur.execute('''INSERT INTO products (name, price, description, image, stock, categoryId) 
@@ -98,7 +106,7 @@ def add_product():
         return redirect(url_for('admin_dashboard'))
 
     # Fetch categories for dropdown
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute('SELECT categoryId, name FROM categories')
         categories = cur.fetchall()
@@ -110,7 +118,7 @@ def add_product():
 def delete_product(productId):
     if not is_admin():
         return redirect(url_for('root'))
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute("DELETE FROM products WHERE productId = ?", (productId,))
         conn.commit()
@@ -121,7 +129,7 @@ def edit_product(productId):
     if not is_admin():
         return redirect(url_for('root'))
 
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
 
         if request.method == "POST":
@@ -170,7 +178,7 @@ def displayCategory():
     if not categoryId or not categoryId.isdigit():
         return redirect(url_for('root'))
     
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute("""SELECT products.productId, products.name, products.price, products.image, categories.name 
                        FROM products, categories 
@@ -197,7 +205,7 @@ def editProfile():
     if 'email' not in session:
         return redirect(url_for('root'))
     loggedIn, firstName, noOfItems = getLoginDetails()
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute("SELECT userId, email, firstName, lastName, address1, address2, zipcode, city, state, country, phone FROM users WHERE email = ?", (session['email'],))
         profileData = cur.fetchone()
@@ -212,7 +220,7 @@ def changePassword():
         oldPassword = hashlib.md5(oldPassword.encode()).hexdigest()
         newPassword = request.form['newpassword']
         newPassword = hashlib.md5(newPassword.encode()).hexdigest()
-        with sqlite3.connect('database.db') as conn:
+        with get_db() as conn:
             cur = conn.cursor()
             cur.execute("SELECT userId, password FROM users WHERE email = ?", (session['email'],))
             result = cur.fetchone()
@@ -251,7 +259,7 @@ def updateProfile():
         country = request.form['country']
         phone = request.form['phone']
         
-        with sqlite3.connect('database.db') as con:
+        with get_db() as con:
             try:
                 cur = con.cursor()
                 cur.execute('UPDATE users SET firstName = ?, lastName = ?, address1 = ?, address2 = ?, zipcode = ?, city = ?, state = ?, country = ?, phone = ? WHERE email = ?', 
@@ -292,7 +300,7 @@ def productDescription():
     if not productId or not productId.isdigit():
         return redirect(url_for('root'))
     
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute('SELECT productId, name, price, description, image, stock FROM products WHERE productId = ?', (productId,))
         productData = cur.fetchone()
@@ -312,7 +320,7 @@ def addToCart():
             return redirect(url_for('root'))
         
         productId = int(productId)
-        with sqlite3.connect('database.db') as conn:
+        with get_db() as conn:
             cur = conn.cursor()
             cur.execute("SELECT userId FROM users WHERE email = ?", (session['email'],))
             result = cur.fetchone()
@@ -333,7 +341,7 @@ def cart():
         return redirect(url_for('loginForm'))
     loggedIn, firstName, noOfItems = getLoginDetails()
     email = session['email']
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute("SELECT userId FROM users WHERE email = ?", (email,))
         result = cur.fetchone()
@@ -361,7 +369,7 @@ def add_to_wishlist():
     if not product_id or not product_id.isdigit():
         return redirect(url_for('root'))
 
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute("SELECT userId FROM users WHERE email = ?", (session['email'],))
         result = cur.fetchone()
@@ -384,7 +392,7 @@ def remove_from_wishlist():
     if not product_id:
         return redirect(url_for('wishlist'))
 
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute("SELECT userId FROM users WHERE email = ?", (session['email'],))
         result = cur.fetchone()
@@ -400,7 +408,7 @@ def wishlist():
     if 'email' not in session:
         return redirect(url_for('loginForm'))
 
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute("SELECT userId FROM users WHERE email = ?", (session['email'],))
         result = cur.fetchone()
@@ -422,7 +430,7 @@ def checkout():
         return redirect(url_for('loginForm'))
     loggedIn, firstName, noOfItems = getLoginDetails()
     email = session['email']
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute("SELECT userId FROM users WHERE email = ?", (email,))
         result = cur.fetchone()
@@ -449,7 +457,7 @@ def saveorder():
     ist = pytz.timezone('Asia/Kolkata')
     order_date = datetime.now(ist).strftime('%Y-%m-%d %H:%M:%S')
 
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
 
         # Get user ID
@@ -460,27 +468,45 @@ def saveorder():
         
         userId = result[0]
 
-        # Fetch products from the user's cart
-        cur.execute("""
-            SELECT kart.productId, COUNT(kart.productId) AS quantity, SUM(products.price) AS total_price
-            FROM kart 
-            JOIN products ON kart.productId = products.productId
-            WHERE kart.userId = ?
-            GROUP BY kart.productId
-        """, (userId,))
-        
-        cart_items = cur.fetchall()
+        # Fetch products from the user's cart grouped by product
+        cart_items = refund_repo.fetch_cart_items(conn, userId)
 
-        # Save each cart item as an order
+        # Validate stock for every item before mutating anything
         for item in cart_items:
-            productId, quantity, total_price = item
-            cur.execute("INSERT INTO allorders (userId, productId, quantity, total_price, order_date) VALUES (?, ?, ?, ?, ?)",
-                        (userId, productId, quantity, total_price, order_date))
+            quantity = int(item['quantity'])
+            stock = item['product_stock']
+            if stock is None or int(stock) < quantity:
+                conn.rollback()
+                return "Insufficient stock for %s" % item['product_name'], 400
 
-        # Clear the cart
-        cur.execute("DELETE FROM kart WHERE userId = ?", (userId,))
-        
-        conn.commit()
+        try:
+            # Decrement stock atomically for each item
+            for item in cart_items:
+                quantity = int(item['quantity'])
+                if not refund_repo.decrement_product_stock(conn, item['productId'], quantity):
+                    conn.rollback()
+                    return "Insufficient stock for %s" % item['product_name'], 400
+
+            # Save each cart item as an order with payment and stock metadata
+            for item in cart_items:
+                refund_repo.insert_order(
+                    conn,
+                    user_id=userId,
+                    product_id=item['productId'],
+                    quantity=int(item['quantity']),
+                    total_price=item['total_price'],
+                    order_date=order_date,
+                    order_status='placed',
+                    payment_status='paid',
+                    stock_deducted=1,
+                )
+
+            # Clear the cart
+            refund_repo.clear_cart(conn, userId)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
 
     return render_template("order_confirmation.html", order_date=order_date)
 
@@ -489,11 +515,14 @@ def vieworders():
     if not is_admin():
         return "Access Denied! Only admin can view orders.", 403
 
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute("""
             SELECT allorders.orderId, users.firstName, users.lastName, users.email, 
-                   products.name, allorders.quantity, allorders.total_price, allorders.order_date
+                   products.name, allorders.quantity, allorders.total_price, allorders.order_date,
+                   allorders.order_status, allorders.payment_status,
+                   COALESCE((SELECT GROUP_CONCAT(DISTINCT r.status) FROM refunds r
+                             WHERE r.orderId = allorders.orderId), 'none') AS refund_status
             FROM allorders
             JOIN users ON allorders.userId = users.userId
             JOIN products ON allorders.productId = products.productId
@@ -510,7 +539,7 @@ def user_orders():
     
     email = session['email']
 
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute("SELECT userId FROM users WHERE email = ?", (email,))
         result = cur.fetchone()
@@ -522,7 +551,10 @@ def user_orders():
 
         # Fetch orders for the logged-in user
         cur.execute("""
-            SELECT allorders.orderId, products.name, allorders.quantity, allorders.total_price, allorders.order_date
+            SELECT allorders.orderId, products.name, allorders.quantity, allorders.total_price,
+                   allorders.order_date, allorders.order_status, allorders.payment_status,
+                   COALESCE((SELECT GROUP_CONCAT(DISTINCT r.status) FROM refunds r
+                             WHERE r.orderId = allorders.orderId), 'none') AS refund_status
             FROM allorders
             JOIN products ON allorders.productId = products.productId
             WHERE allorders.userId = ?
@@ -546,7 +578,7 @@ def removeFromCart():
     
     productId = int(productId)
     
-    with sqlite3.connect('database.db') as conn:
+    with get_db() as conn:
         cur = conn.cursor()
         cur.execute("SELECT userId FROM users WHERE email = ?", (email,))
         result = cur.fetchone()
@@ -567,8 +599,257 @@ def logout():
     session.pop('email', None)
     return redirect(url_for('root'))
 
+
+# ---------------------------------------------------------------------------
+# Refund helpers and controllers
+# ---------------------------------------------------------------------------
+
+def _current_user(conn):
+    if 'email' not in session:
+        return None
+    return refund_repo.fetch_user_by_email(conn, session['email'])
+
+
+def _refund_payload():
+    if request.is_json:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            data = {}
+        return data
+    return request.form.to_dict()
+
+
+def _parse_int_field(value, field_name):
+    if value is None or isinstance(value, bool):
+        raise ValidationError("%s is required" % field_name)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            raise ValidationError("%s is required" % field_name)
+        try:
+            return int(text)
+        except ValueError:
+            raise ValidationError("%s must be an integer" % field_name)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ValidationError("%s must be an integer" % field_name)
+
+
+def _api_error(message, status_code):
+    return jsonify({'error': message}), status_code
+
+
+def _form_redirect(endpoint, message=None, error=None):
+    params = {}
+    if message:
+        params['message'] = message
+    if error:
+        params['error'] = error
+    return redirect(url_for(endpoint, **params))
+
+
+@app.route("/api/refunds", methods=["GET"])
+def api_list_refunds():
+    conn = get_db()
+    try:
+        user = _current_user(conn)
+        if user is None:
+            return _api_error("Authentication required", 401)
+        if is_admin():
+            refunds = refund_service.list_all_refunds(conn)
+        else:
+            refunds = refund_service.list_refunds_for_user(conn, user['userId'])
+        return jsonify(refunds)
+    finally:
+        conn.close()
+
+
+@app.route("/api/orders/<int:orderId>/refunds", methods=["POST"])
+def api_request_refund(orderId):
+    conn = get_db()
+    try:
+        user = _current_user(conn)
+        if user is None:
+            return _api_error("Authentication required", 401)
+        payload = _refund_payload()
+        try:
+            quantity = payload.get('quantity')
+            reason = payload.get('reason', '')
+            if quantity is None:
+                raise ValidationError("quantity is required")
+            refund = refund_service.request_refund(
+                conn, user['userId'], orderId, quantity, reason
+            )
+        except RefundError as exc:
+            return _api_error(exc.message, exc.status_code)
+        return jsonify(refund), 201
+    finally:
+        conn.close()
+
+
+@app.route("/api/refunds/<int:refundId>/approve", methods=["POST"])
+def api_approve_refund(refundId):
+    conn = get_db()
+    try:
+        admin = _current_user(conn)
+        if admin is None:
+            return _api_error("Authentication required", 401)
+        if not is_admin():
+            return _api_error("Admin access required", 403)
+        try:
+            refund = refund_service.approve_refund(conn, refundId, admin['userId'])
+        except RefundError as exc:
+            return _api_error(exc.message, exc.status_code)
+        return jsonify(refund)
+    finally:
+        conn.close()
+
+
+@app.route("/api/refunds/<int:refundId>/cancel", methods=["POST"])
+def api_cancel_refund(refundId):
+    conn = get_db()
+    try:
+        user = _current_user(conn)
+        if user is None:
+            return _api_error("Authentication required", 401)
+        try:
+            refund = refund_service.cancel_refund(
+                conn, refundId, user['userId'], is_admin=is_admin()
+            )
+        except RefundError as exc:
+            return _api_error(exc.message, exc.status_code)
+        return jsonify(refund)
+    finally:
+        conn.close()
+
+
+@app.route("/account/refunds", methods=["GET"])
+def user_refunds():
+    if 'email' not in session:
+        return redirect(url_for('loginForm'))
+    conn = get_db()
+    try:
+        user = _current_user(conn)
+        if user is None:
+            return redirect(url_for('root'))
+        orders = refund_service.get_refundable_orders(conn, user['userId'])
+        refunds = refund_service.list_refunds_for_user(conn, user['userId'])
+    finally:
+        conn.close()
+    return render_template(
+        "user_refunds.html",
+        orders=orders,
+        refunds=refunds,
+        message=request.args.get('message', ''),
+        error=request.args.get('error', ''),
+    )
+
+
+@app.route("/account/refunds/request", methods=["POST"])
+def user_request_refund():
+    if 'email' not in session:
+        return redirect(url_for('loginForm'))
+    conn = get_db()
+    try:
+        user = _current_user(conn)
+        if user is None:
+            return redirect(url_for('root'))
+        payload = _refund_payload()
+        try:
+            order_id = _parse_int_field(payload.get('orderId'), 'orderId')
+            quantity = payload.get('quantity')
+            if quantity is None:
+                raise ValidationError("quantity is required")
+            reason = payload.get('reason', '')
+            refund_service.request_refund(
+                conn, user['userId'], order_id, quantity, reason
+            )
+        except RefundError as exc:
+            return _form_redirect('user_refunds', error=exc.message)
+    finally:
+        conn.close()
+    return _form_redirect('user_refunds', message='Refund request submitted')
+
+
+@app.route("/account/refunds/<int:refundId>/cancel", methods=["POST"])
+def user_cancel_refund(refundId):
+    if 'email' not in session:
+        return redirect(url_for('loginForm'))
+    conn = get_db()
+    try:
+        user = _current_user(conn)
+        if user is None:
+            return redirect(url_for('root'))
+        try:
+            refund_service.cancel_refund(
+                conn, refundId, user['userId'], is_admin=False
+            )
+        except RefundError as exc:
+            return _form_redirect('user_refunds', error=exc.message)
+    finally:
+        conn.close()
+    return _form_redirect('user_refunds', message='Refund cancelled')
+
+
+@app.route("/admin/refunds", methods=["GET"])
+def admin_refunds():
+    if not is_admin():
+        return redirect(url_for('root'))
+    conn = get_db()
+    try:
+        refunds = refund_service.list_all_refunds(conn)
+    finally:
+        conn.close()
+    return render_template(
+        "admin_refunds.html",
+        refunds=refunds,
+        message=request.args.get('message', ''),
+        error=request.args.get('error', ''),
+    )
+
+
+@app.route("/admin/refunds/<int:refundId>/approve", methods=["POST"])
+def admin_approve_refund(refundId):
+    if not is_admin():
+        return redirect(url_for('root'))
+    conn = get_db()
+    try:
+        admin = _current_user(conn)
+        if admin is None:
+            return redirect(url_for('root'))
+        try:
+            refund_service.approve_refund(conn, refundId, admin['userId'])
+        except RefundError as exc:
+            return _form_redirect('admin_refunds', error=exc.message)
+    finally:
+        conn.close()
+    return _form_redirect('admin_refunds', message='Refund approved')
+
+
+@app.route("/admin/refunds/<int:refundId>/cancel", methods=["POST"])
+def admin_cancel_refund(refundId):
+    if not is_admin():
+        return redirect(url_for('root'))
+    conn = get_db()
+    try:
+        admin = _current_user(conn)
+        if admin is None:
+            return redirect(url_for('root'))
+        try:
+            refund_service.cancel_refund(
+                conn, refundId, admin['userId'], is_admin=True
+            )
+        except RefundError as exc:
+            return _form_redirect('admin_refunds', error=exc.message)
+    finally:
+        conn.close()
+    return _form_redirect('admin_refunds', message='Refund cancelled')
+
 def is_valid(email, password):
-    with sqlite3.connect('database.db') as con:
+    with get_db() as con:
         cur = con.cursor()
         cur.execute('SELECT email, password FROM users WHERE email = ?', (email,))
         result = cur.fetchone()
@@ -592,7 +873,7 @@ def register():
         country = request.form['country']
         phone = request.form['phone']
 
-        with sqlite3.connect('database.db') as con:
+        with get_db() as con:
             try:
                 cur = con.cursor()
                 cur.execute('INSERT INTO users (password, email, firstName, lastName, address1, address2, zipcode, city, state, country, phone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', 

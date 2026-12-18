@@ -50,6 +50,9 @@
                 <th>Quantity</th>
                 <th>Total Price</th>
                 <th>Order Date</th>
+                <th>Order Status</th>
+                <th>Payment Status</th>
+                <th>Refund Status</th>
             </tr>
         </thead>
         <tbody>
@@ -60,6 +63,9 @@
                 <td>{{ order[2] }}</td>
                 <td>₹{{ "%.2f"|format(order[3]) }}</td>
                 <td>{{ order[4] }}</td>
+                <td>{{ order[5] }}</td>
+                <td>{{ order[6] }}</td>
+                <td>{{ order[7] }}</td>
             </tr>
             {% endfor %}
         </tbody>
@@ -68,6 +74,7 @@
     <p>No orders found.</p>
     {% endif %}
 
+    <a href="{{ url_for('user_refunds') }}">My Refunds</a>
     <a href="{{ url_for('root') }}" class="btn">Back to Home</a>
 
 </body>

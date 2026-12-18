@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Refunds</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f4;
+            margin: 0;
+            padding: 20px;
+            text-align: center;
+        }
+        h2, h3 { color: #333; }
+        .container { width: 92%; max-width: 1100px; margin: 0 auto; }
+        .message { color: #155724; background: #d4edda; padding: 10px; border-radius: 5px; margin: 10px auto; max-width: 700px; }
+        .error { color: #721c24; background: #f8d7da; padding: 10px; border-radius: 5px; margin: 10px auto; max-width: 700px; }
+        table {
+            width: 100%;
+            margin: 20px auto;
+            border-collapse: collapse;
+            background: white;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+        }
+        th, td {
+            padding: 10px;
+            border: 1px solid #ddd;
+            text-align: center;
+            vertical-align: top;
+        }
+        th { background-color: #007BFF; color: white; }
+        .btn {
+            display: inline-block;
+            padding: 6px 12px;
+            border: none;
+            border-radius: 4px;
+            background: #007BFF;
+            color: white;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .btn-danger { background: #dc3545; }
+        form.inline { margin: 0; }
+        .refund-form { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; }
+        .refund-form input[type="number"] { width: 70px; }
+        .history { text-align: left; font-size: 0.9em; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h2>My Refunds</h2>
+
+    {% if message %}<div class="message">{{ message }}</div>{% endif %}
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+
+    <h3>Your Orders</h3>
+    {% if orders %}
+    <table>
+        <thead>
+            <tr>
+                <th>Order ID</th>
+                <th>Product</th>
+                <th>Quantity</th>
+                <th>Total Price</th>
+                <th>Order Status</th>
+                <th>Payment Status</th>
+                <th>Refundable</th>
+                <th>Request Refund</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for order in orders %}
+            <tr>
+                <td>{{ order.orderId }}</td>
+                <td>{{ order.product_name }}</td>
+                <td>{{ order.quantity }}</td>
+                <td>₹{{ "%.2f"|format(order.total_price or 0) }}</td>
+                <td>{{ order.order_status }}</td>
+                <td>{{ order.payment_status }}</td>
+                <td>{{ order.refundable_quantity }}</td>
+                <td>
+                    {% if order.refundable %}
+                    <form class="refund-form" method="post" action="{{ url_for('user_request_refund') }}">
+                        <input type="hidden" name="orderId" value="{{ order.orderId }}">
+                        <input type="number" name="quantity" min="1" max="{{ order.refundable_quantity }}" value="1" required>
+                        <input type="text" name="reason" placeholder="Reason">
+                        <button type="submit" class="btn">Request</button>
+                    </form>
+                    {% else %}
+                    <span>{{ order.order_status }}</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>No orders found.</p>
+    {% endif %}
+
+    <h3>Refund Requests</h3>
+    {% if refunds %}
+    <table>
+        <thead>
+            <tr>
+                <th>Refund ID</th>
+                <th>Order ID</th>
+                <th>Product</th>
+                <th>Quantity</th>
+                <th>Amount</th>
+                <th>Reason</th>
+                <th>Status</th>
+                <th>Requested At</th>
+                <th>History</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for refund in refunds %}
+            <tr>
+                <td>{{ refund.refundId }}</td>
+                <td>{{ refund.orderId }}</td>
+                <td>{{ refund.product_name }}</td>
+                <td>{{ refund.quantity }}</td>
+                <td>₹{{ "%.2f"|format(refund.amount or 0) }}</td>
+                <td>{{ refund.reason }}</td>
+                <td>{{ refund.status }}</td>
+                <td>{{ refund.requested_at }}</td>
+                <td class="history">
+                    {% for entry in refund.history %}
+                    <div>{{ entry.from_status or 'new' }} &rarr; {{ entry.to_status }} ({{ entry.changed_at }}){% if entry.note %}: {{ entry.note }}{% endif %}</div>
+                    {% endfor %}
+                </td>
+                <td>
+                    {% if refund.status == 'pending' %}
+                    <form class="inline" method="post" action="{{ url_for('user_cancel_refund', refundId=refund.refundId) }}">
+                        <button type="submit" class="btn btn-danger">Cancel</button>
+                    </form>
+                    {% else %}
+                    -
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>No refund requests found.</p>
+    {% endif %}
+
+    <a href="{{ url_for('profileHome') }}" class="btn">Back to Profile</a>
+    <a href="{{ url_for('root') }}" class="btn">Back to Home</a>
+</div>
+</body>
+</html>

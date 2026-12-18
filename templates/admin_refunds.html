@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Refunds</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f4;
+            margin: 0;
+            padding: 20px;
+            text-align: center;
+        }
+        h2 { color: #333; }
+        .container { width: 95%; max-width: 1300px; margin: 0 auto; }
+        .message { color: #155724; background: #d4edda; padding: 10px; border-radius: 5px; margin: 10px auto; max-width: 700px; }
+        .error { color: #721c24; background: #f8d7da; padding: 10px; border-radius: 5px; margin: 10px auto; max-width: 700px; }
+        table {
+            width: 100%;
+            margin: 20px auto;
+            border-collapse: collapse;
+            background: white;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+        }
+        th, td {
+            padding: 10px;
+            border: 1px solid #ddd;
+            text-align: center;
+            vertical-align: top;
+        }
+        th { background-color: #007BFF; color: white; }
+        .btn {
+            display: inline-block;
+            padding: 6px 12px;
+            border: none;
+            border-radius: 4px;
+            background: #28a745;
+            color: white;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .btn-danger { background: #dc3545; }
+        .btn-secondary { background: #6c757d; }
+        form.inline { margin: 4px 0; }
+        .history { text-align: left; font-size: 0.9em; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h2>Admin Refunds</h2>
+
+    {% if message %}<div class="message">{{ message }}</div>{% endif %}
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+
+    {% if refunds %}
+    <table>
+        <thead>
+            <tr>
+                <th>Refund ID</th>
+                <th>Order ID</th>
+                <th>Customer</th>
+                <th>Product</th>
+                <th>Quantity</th>
+                <th>Amount</th>
+                <th>Reason</th>
+                <th>Status</th>
+                <th>Order Status</th>
+                <th>Payment Status</th>
+                <th>Requested At</th>
+                <th>History</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for refund in refunds %}
+            <tr>
+                <td>{{ refund.refundId }}</td>
+                <td>{{ refund.orderId }}</td>
+                <td>{{ refund.user_first_name }} {{ refund.user_last_name }}<br>{{ refund.user_email }}</td>
+                <td>{{ refund.product_name }}</td>
+                <td>{{ refund.quantity }}</td>
+                <td>₹{{ "%.2f"|format(refund.amount or 0) }}</td>
+                <td>{{ refund.reason }}</td>
+                <td>{{ refund.status }}</td>
+                <td>{{ refund.order_status }}</td>
+                <td>{{ refund.payment_status }}</td>
+                <td>{{ refund.requested_at }}</td>
+                <td class="history">
+                    {% for entry in refund.history %}
+                    <div>{{ entry.from_status or 'new' }} &rarr; {{ entry.to_status }} ({{ entry.changed_at }}){% if entry.note %}: {{ entry.note }}{% endif %}</div>
+                    {% endfor %}
+                </td>
+                <td>
+                    {% if refund.status == 'pending' %}
+                    <form class="inline" method="post" action="{{ url_for('admin_approve_refund', refundId=refund.refundId) }}">
+                        <button type="submit" class="btn">Approve</button>
+                    </form>
+                    <form class="inline" method="post" action="{{ url_for('admin_cancel_refund', refundId=refund.refundId) }}">
+                        <button type="submit" class="btn btn-danger">Cancel</button>
+                    </form>
+                    {% else %}
+                    -
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>No refund requests found.</p>
+    {% endif %}
+
+    <a href="{{ url_for('admin_dashboard') }}" class="btn btn-secondary">Back to Admin Dashboard</a>
+    <a href="{{ url_for('root') }}" class="btn btn-secondary">Back to Home</a>
+</div>
+</body>
+</html>

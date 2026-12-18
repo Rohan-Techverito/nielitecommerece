@@ -67,6 +67,9 @@
                     <th>Quantity</th>
                     <th>Total Price</th>
                     <th>Order Date</th>
+                    <th>Order Status</th>
+                    <th>Payment Status</th>
+                    <th>Refund Status</th>
                 </tr>
             </thead>
             <tbody>
@@ -79,6 +82,9 @@
                     <td>{{ order[5] }}</td>
                     <td>Rs.{{ order[6] }} -/ only</td>
                     <td>{{ order[7] }}</td>
+                    <td>{{ order[8] }}</td>
+                    <td>{{ order[9] }}</td>
+                    <td>{{ order[10] }}</td>
                 </tr>
                 {% endfor %}
             </tbody>
