@@ -53,6 +53,29 @@
             text-decoration: none;
             color: red;
         }
+        .error-summary {
+            background-color: #fdecea;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+            border-radius: 4px;
+            padding: 12px 16px;
+            margin-bottom: 16px;
+            text-align: left;
+        }
+        .error-summary ul {
+            margin: 8px 0 0 0;
+            padding-left: 20px;
+        }
+        .error-message {
+            color: #d9534f;
+            font-size: 0.9em;
+            text-align: left;
+            margin: 4px 0 0 0;
+        }
+        input.invalid, textarea.invalid, select.invalid {
+            border-color: #d9534f;
+            background-color: #fff8f8;
+        }
     </style>
 </head>
 <body>
@@ -60,27 +83,57 @@
     <h2>Add New Product</h2>
 
     <form action="{{ url_for('add_product') }}" method="POST" enctype="multipart/form-data">
+        {% if errors %}
+        <div class="error-summary" role="alert">
+            <strong>Please correct the following errors:</strong>
+            <ul>
+                {% for error in errors.values() %}
+                    <li>{{ error }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
         <label for="name">Product Name:</label>
-        <input type="text" name="name" id="name" required>
+        <input type="text" name="name" id="name" maxlength="100" value="{{ form.get('name', '') }}" class="{% if errors.get('name') %}invalid{% endif %}" {% if errors.get('name') %}aria-invalid="true"{% endif %} required>
+        {% if errors.get('name') %}
+            <p class="error-message">{{ errors.get('name') }}</p>
+        {% endif %}
 
         <label for="price">Price (₹):</label>
-        <input type="number" name="price" id="price" step="0.01" required>
+        <input type="number" name="price" id="price" min="0.01" step="0.01" value="{{ form.get('price', '') }}" class="{% if errors.get('price') %}invalid{% endif %}" {% if errors.get('price') %}aria-invalid="true"{% endif %} required>
+        {% if errors.get('price') %}
+            <p class="error-message">{{ errors.get('price') }}</p>
+        {% endif %}
 
         <label for="description">Description:</label>
-        <textarea name="description" id="description" required></textarea>
+        <textarea name="description" id="description" maxlength="2000" class="{% if errors.get('description') %}invalid{% endif %}" {% if errors.get('description') %}aria-invalid="true"{% endif %} required>{{ form.get('description', '') }}</textarea>
+        {% if errors.get('description') %}
+            <p class="error-message">{{ errors.get('description') }}</p>
+        {% endif %}
 
         <label for="stock">Stock Quantity:</label>
-        <input type="number" name="stock" id="stock" required>
+        <input type="number" name="stock" id="stock" min="0" step="1" value="{{ form.get('stock', '') }}" class="{% if errors.get('stock') %}invalid{% endif %}" {% if errors.get('stock') %}aria-invalid="true"{% endif %} required>
+        {% if errors.get('stock') %}
+            <p class="error-message">{{ errors.get('stock') }}</p>
+        {% endif %}
 
         <label for="category">Category:</label>
-        <select name="category" id="category" required>
+        <select name="category" id="category" class="{% if errors.get('category') %}invalid{% endif %}" {% if errors.get('category') %}aria-invalid="true"{% endif %} required>
+            <option value="">Select a category</option>
             {% for category in categories %}
-                <option value="{{ category[0] }}">{{ category[1] }}</option>
+                <option value="{{ category[0] }}" {% if form.get('category', '')|string == category[0]|string %}selected{% endif %}>{{ category[1] }}</option>
             {% endfor %}
         </select>
+        {% if errors.get('category') %}
+            <p class="error-message">{{ errors.get('category') }}</p>
+        {% endif %}
 
         <label for="image">Upload Product Image:</label>
-        <input type="file" name="image" id="image" accept="image/*">
+        <input type="file" name="image" id="image" accept=".jpeg,.jpg,.png,.gif" class="{% if errors.get('image') %}invalid{% endif %}" {% if errors.get('image') %}aria-invalid="true"{% endif %}>
+        {% if errors.get('image') %}
+            <p class="error-message">{{ errors.get('image') }}</p>
+        {% endif %}
 
         <button type="submit">Add Product</button>
     </form>
