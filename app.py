@@ -1,5 +1,6 @@
 from flask import *
-import sqlite3, hashlib, os
+import sqlite3, hashlib, os, math
+from decimal import Decimal, InvalidOperation
 from werkzeug.utils import secure_filename
 import requests
 from datetime import datetime
@@ -9,6 +10,9 @@ app = Flask(__name__)
 app.secret_key = 'your-secret-key-change-this-in-production'  # Change this in production
 UPLOAD_FOLDER = 'static/uploads'
 ALLOWED_EXTENSIONS = {'jpeg', 'jpg', 'png', 'gif'}
+PRODUCT_NAME_MAX_LENGTH = 100
+PRODUCT_DESCRIPTION_MAX_LENGTH = 2000
+MAX_IMAGE_SIZE = 5 * 1024 * 1024  # 5 MB
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 
 # Ensure upload folder exists
@@ -69,41 +73,153 @@ def add_product():
     if not is_admin():
         return redirect(url_for('root'))
 
-    if request.method == "POST":
-        name = request.form['name']
-        price = float(request.form['price'])
-        description = request.form['description']
-        stock = int(request.form['stock'])
-        categoryId = int(request.form['category'])
-
-        # Upload image
-        image = request.files['image']
-        if image and allowed_file(image.filename):
-            filename = secure_filename(image.filename)
-            image.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
-            imagename = filename
-        else:
-            imagename = "product-default.png"  # Fallback image
-
-        with sqlite3.connect('database.db') as conn:
-            try:
-                cur = conn.cursor()
-                cur.execute('''INSERT INTO products (name, price, description, image, stock, categoryId) 
-                               VALUES (?, ?, ?, ?, ?, ?)''', (name, price, description, imagename, stock, categoryId))
-                conn.commit()
-            except Exception as e:
-                conn.rollback()
-                print(f"Error adding product: {e}")
-
-        return redirect(url_for('admin_dashboard'))
-
     # Fetch categories for dropdown
     with sqlite3.connect('database.db') as conn:
         cur = conn.cursor()
         cur.execute('SELECT categoryId, name FROM categories')
         categories = cur.fetchall()
 
-    return render_template('add_product.html', categories=categories)
+    if request.method == "POST":
+        form = {
+            'name': request.form.get('name', '').strip(),
+            'description': request.form.get('description', '').strip(),
+            'price': request.form.get('price', '').strip(),
+            'stock': request.form.get('stock', '').strip(),
+            'category': request.form.get('category', '').strip(),
+        }
+        errors = {}
+
+        name = form['name']
+        if not name:
+            errors['name'] = 'Product name is required.'
+        elif len(name) > PRODUCT_NAME_MAX_LENGTH:
+            errors['name'] = (
+                f'Product name must be at most {PRODUCT_NAME_MAX_LENGTH} characters.'
+            )
+
+        description = form['description']
+        if not description:
+            errors['description'] = 'Description is required.'
+        elif len(description) > PRODUCT_DESCRIPTION_MAX_LENGTH:
+            errors['description'] = (
+                f'Description must be at most {PRODUCT_DESCRIPTION_MAX_LENGTH} characters.'
+            )
+
+        price = None
+        if not form['price']:
+            errors['price'] = 'Price is required.'
+        else:
+            try:
+                price_value = Decimal(form['price'])
+                price_float = float(price_value)
+            except (InvalidOperation, ValueError, OverflowError):
+                errors['price'] = 'Price must be a valid number greater than 0.'
+            else:
+                if not price_value.is_finite() or not math.isfinite(price_float):
+                    errors['price'] = 'Price must be a valid number greater than 0.'
+                elif price_float <= 0:
+                    errors['price'] = 'Price must be greater than 0.'
+                else:
+                    price = price_float
+
+        stock = None
+        if not form['stock']:
+            errors['stock'] = 'Stock is required.'
+        else:
+            try:
+                stock_value = int(form['stock'])
+            except ValueError:
+                errors['stock'] = 'Stock must be a non-negative integer.'
+            else:
+                if stock_value < 0:
+                    errors['stock'] = 'Stock must be a non-negative integer.'
+                else:
+                    stock = stock_value
+
+        categoryId = None
+        category_ids = {category[0] for category in categories}
+        if not form['category']:
+            errors['category'] = 'Please select a category.'
+        else:
+            try:
+                category_value = int(form['category'])
+            except ValueError:
+                errors['category'] = 'Please select a valid category.'
+            else:
+                if category_value not in category_ids:
+                    errors['category'] = 'Please select a valid category.'
+                else:
+                    categoryId = category_value
+
+        image = request.files.get('image')
+        has_image = image is not None and image.filename
+        image_filename = None
+        if has_image:
+            if not allowed_file(image.filename):
+                allowed = ', '.join(sorted(ALLOWED_EXTENSIONS))
+                errors['image'] = f'Invalid image file type. Allowed types: {allowed}.'
+            else:
+                filename = secure_filename(image.filename)
+                if not filename:
+                    errors['image'] = 'Invalid image file name.'
+                else:
+                    size = None
+                    stream = image.stream
+                    try:
+                        stream.seek(0, os.SEEK_END)
+                        size = stream.tell()
+                        stream.seek(0)
+                    except (AttributeError, OSError):
+                        size = None
+
+                    if size is not None and size > MAX_IMAGE_SIZE:
+                        max_mb = MAX_IMAGE_SIZE // (1024 * 1024)
+                        errors['image'] = f'Image must be {max_mb} MB or smaller.'
+                    else:
+                        image_filename = filename
+
+        if errors:
+            return render_template(
+                'add_product.html', categories=categories, errors=errors, form=form
+            )
+
+        saved_image_path = None
+        if image_filename:
+            try:
+                os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+                saved_image_path = os.path.join(app.config['UPLOAD_FOLDER'], image_filename)
+                image.save(saved_image_path)
+                imagename = image_filename
+            except Exception as e:
+                print(f"Error saving product image: {e}")
+                errors['image'] = 'Unable to save the uploaded image. Please try again.'
+                return render_template(
+                    'add_product.html', categories=categories, errors=errors, form=form
+                )
+        else:
+            imagename = "product-default.png"  # Fallback image
+
+        try:
+            with sqlite3.connect('database.db') as conn:
+                cur = conn.cursor()
+                cur.execute('''INSERT INTO products (name, price, description, image, stock, categoryId) 
+                               VALUES (?, ?, ?, ?, ?, ?)''', (name, price, description, imagename, stock, categoryId))
+                conn.commit()
+        except Exception as e:
+            if saved_image_path and os.path.exists(saved_image_path):
+                try:
+                    os.remove(saved_image_path)
+                except OSError:
+                    pass
+            print(f"Error adding product: {e}")
+            errors['form'] = 'Unable to save the product. Please try again.'
+            return render_template(
+                'add_product.html', categories=categories, errors=errors, form=form
+            )
+
+        return redirect(url_for('admin_dashboard'))
+
+    return render_template('add_product.html', categories=categories, errors={}, form={})
 
 # Delete product (Admin only)
 @app.route("/admin/delete/<int:productId>")
